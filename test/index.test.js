@@ -138,6 +138,30 @@ test('writeAll fails after release', async () => {
   assert.strictEqual(w.ok, false)
 })
 
+test(
+  'windows: the lock blocks write / rename / delete from other handles',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const file = tmpFile('k.txt', 'hello')
+    const res = await acquire(file)
+    assert.strictEqual(res.ok, true)
+
+    // 只读打开仍然允许（FILE_SHARE_READ）
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'hello')
+
+    // 写 / 改名 / 删除都被拒绝
+    assert.throws(() => fs.writeFileSync(file, 'nope'), /EBUSY|EPERM|EACCES/)
+    assert.throws(() => fs.renameSync(file, file + '.renamed'), /EBUSY|EPERM|EACCES/)
+    assert.throws(() => fs.unlinkSync(file), /EBUSY|EPERM|EACCES/)
+
+    res.lock.release()
+
+    // 释放后可以正常写
+    fs.writeFileSync(file, 'ok')
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'ok')
+  }
+)
+
 test('deprecated 1.x API still works', async () => {
   const FileLock = require('../lib/index')
   const file = tmpFile('j.txt', 'legacy')

@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - 'feat/**'
     tags:
       - '*'
 
@@ -35,10 +36,10 @@ jobs:
         target:
           - x64
         node:
-          - 16
+          - 20
         include:
           - os: windows-latest
-            node: 16
+            node: 20
             host: x86
             target: x86
     name: ${{ matrix.os }} (node=${{ matrix.node }}, host=${{ matrix.host }}, target=${{ matrix.target }})
@@ -73,14 +74,17 @@ jobs:
 
       - name: Build binaries
         run: yarn node-pre-gyp build --target_arch=${{ env.TARGET }}
-      
+
+      - name: Run tests
+        run: node --test test/index.test.js
+
       - name: Package prebuilt binaries
         run: yarn node-pre-gyp package --target_arch=${{ env.TARGET }}
         
       - name: Upload binaries to commit artifacts
-        uses: actions/upload-artifact@v3
-        with: 
-          name: prebuilt-binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuilt-binaries-${{ matrix.os }}-${{ matrix.target }}
           path: build/stage/*/*
           retention-days: 7
 
@@ -131,10 +135,10 @@ jobs:
           CONTAINER_ID=$(docker create -it file-lock-builder)
           docker cp $CONTAINER_ID:/usr/src/build/build/ ./build
       - name: Upload binaries to commit artifacts
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         if: matrix.node == 16
         with:
-          name: prebuilt-binaries
+          name: prebuilt-binaries-qemu-${{ matrix.variant }}-${{ matrix.target }}
           path: build/stage/*/*
           retention-days: 7
 
