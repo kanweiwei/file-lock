@@ -78,6 +78,15 @@ jobs:
       - name: Run tests
         run: node --test test/index.test.js
 
+      - name: Stage binary for node-pre-gyp
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          MODULE_PATH=$(node -p "require('./package.json').binary.module_path.replace('{napi_build_version}', '6').replace('{platform}', process.platform).replace('{libc}', process.platform === 'linux' ? (process.report.getReport().header.glibcVersionRuntime ? 'glibc' : 'musl') : 'unknown').replace('{arch}', process.arch)")
+          mkdir -p "$MODULE_PATH"
+          cp "build/Release/file_lock.node" "$MODULE_PATH/file_lock.node"
+          echo "staged $MODULE_PATH/file_lock.node"
+
       - name: Package prebuilt binaries
         if: startsWith(github.ref, 'refs/tags/')
         run: yarn node-pre-gyp package --target_arch=${{ env.TARGET }}
