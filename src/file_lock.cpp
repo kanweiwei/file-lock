@@ -207,7 +207,7 @@ Napi::Value FileLock::ReadAt(const Napi::CallbackInfo &info)
 
     while (total < length)
     {
-        size_t want = std::min(length - total, kMaxTransfer);
+        size_t want = (std::min)(length - total, kMaxTransfer);
 
 #ifdef _WIN32
         LARGE_INTEGER li;
@@ -271,7 +271,7 @@ Napi::Value FileLock::WriteAt(const Napi::CallbackInfo &info)
 
     while (total < length)
     {
-        size_t want = std::min(length - total, kMaxTransfer);
+        size_t want = (std::min)(length - total, kMaxTransfer);
 
 #ifdef _WIN32
         LARGE_INTEGER li;
