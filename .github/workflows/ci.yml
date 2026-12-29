@@ -234,10 +234,10 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         shell: bash
         run: |
-          # Plain npm publish instead of JS-DevTools/npm-publish: that action
-          # parsed its dry-run input with Boolean(value), and action inputs are
-          # strings, so "false" was truthy and tag runs never actually
-          # published. Only a tag publishes; dispatch runs are a dry-run.
+          # only a tag publishes; workflow_dispatch runs a dry-run.
+          # Plain `npm publish` (NODE_AUTH_TOKEN comes from setup-node's
+          # registry-url) instead of JS-DevTools/npm-publish: one action less
+          # to keep current, and it is the same call an OIDC setup would use.
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             npm publish --access public
           else
