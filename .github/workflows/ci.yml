@@ -87,8 +87,11 @@ jobs:
       - name: Run tests
         run: node --test test/index.test.js
 
+      # ubuntu-latest is skipped here: its glibc x64 prebuild comes from the
+      # build-linux-x64 job below (built on an older glibc). Keeping both would
+      # produce two files at the same path once artifacts are merged.
       - name: Package prebuilds
-        if: startsWith(github.ref, 'refs/tags/')
+        if: (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && matrix.os != 'ubuntu-latest'
         shell: bash
         run: |
           ARGS="--napi --arch=${{ env.TARGET }}"
@@ -97,7 +100,7 @@ jobs:
           find prebuilds -type f | sort
 
       - name: Upload prebuilds
-        if: startsWith(github.ref, 'refs/tags/')
+        if: (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && matrix.os != 'ubuntu-latest'
         uses: actions/upload-artifact@v7
         with:
           name: prebuilds-${{ matrix.os }}-${{ env.ARTIFACT_TARGET }}
@@ -181,7 +184,7 @@ jobs:
           docker cp $CONTAINER_ID:/usr/src/build/prebuilds ./prebuilds
           find prebuilds -type f | sort
       - name: Upload prebuilds
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
           # artifact names must not contain '/', so linux/arm64 becomes linux-arm64
@@ -194,9 +197,16 @@ jobs:
       - build
       - build-linux-x64
       - build-qemu
-    if: startsWith(github.ref, 'refs/tags/')
+    # workflow_dispatch runs the same pipeline in npm dry-run mode (see below),
+    # which verifies artifact merging and packaging without publishing.
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
 
       - uses: actions/download-artifact@v8
         with:
@@ -208,8 +218,15 @@ jobs:
         shell: bash
         run: find prebuilds -type f | sort
 
+      - name: Verify npm token
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm whoami
+
       - name: Publish to npm
         uses: JS-DevTools/npm-publish@v4
         with:
           token: ${{ secrets.NPM_TOKEN }}
           access: public
+          # only a tag actually publishes; dispatch/manual runs are dry-run
+          dry-run: ${{ ! startsWith(github.ref, 'refs/tags/') }}
