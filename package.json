@@ -9,6 +9,7 @@
     "lib/index.d.ts",
     "lib/fileLock.js",
     "lib/binding",
+    "scripts/install.js",
     "src",
     "binding.gyp"
   ],
@@ -16,6 +17,7 @@
     "node": ">=16"
   },
   "scripts": {
+    "install": "node scripts/install.js",
     "build": "node-gyp rebuild",
     "test": "node test/index.test.js"
   },

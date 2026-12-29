@@ -17,6 +17,11 @@ RUN npx node-gyp build
 
 RUN node --test test/index.test.js
 
+RUN TRIPLE=$(node -p "(() => { const p = process.platform; const libc = p !== 'linux' ? 'unknown' : (process.report.getReport().header.glibcVersionRuntime ? 'glibc' : 'musl'); return ['napi-v6', p, libc, process.arch].join('-') })()") \
+    && mkdir -p "lib/binding/$TRIPLE" \
+    && cp build/Release/file_lock.node "lib/binding/$TRIPLE/file_lock.node" \
+    && ls -l "lib/binding/$TRIPLE"
+
 RUN (ldd build/Release/file_lock.node || true)
 
 CMD ["sh"]

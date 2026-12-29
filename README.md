@@ -23,9 +23,16 @@
 yarn add @camol/file-lock
 ```
 
-安装时用 `node-gyp` 从源码编译（需要 C++ 工具链：Windows 为 Visual Studio Build Tools，
-macOS 为 Xcode Command Line Tools，Linux 为 gcc/g++ + python3）。
-也可以用 `npm run build` 手动编译。
+安装时按这个顺序取二进制（`scripts/install.js`）：
+
+1. 包里自带的预编译二进制：`lib/binding/napi-v6-<platform>-<libc>-<arch>/file_lock.node`
+2. 没有就从 GitHub Release 下载 `file_lock-napi-v6-<platform>-<libc>-<arch>.node`
+3. 还没有（或下载失败）就本地 `node-gyp rebuild` 编译 —— 需要 C++ 工具链：
+   Windows 为 Visual Studio Build Tools，macOS 为 Xcode Command Line Tools，Linux 为 gcc/g++ + python3
+4. 编译也失败 → 打印警告但**不中断安装**，库会降级成 `unsupported`（`acquire()` 返回 `{ ok: false, reason: 'unsupported' }`）
+
+环境变量：`FILE_LOCK_FORCE_BUILD=1`（强制本地编译）、`FILE_LOCK_SKIP_DOWNLOAD=1`（不下载）、
+`FILE_LOCK_BINARY_HOST=https://...`（覆盖下载地址前缀）。也可以用 `npm run build` 手动编译。
 
 # Usage
 
