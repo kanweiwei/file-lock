@@ -1,31 +1,37 @@
 {
   "name": "@camol/file-lock",
-  "version": "1.1.4",
-  "main": "./lib/fileLock.js",
+  "version": "2.0.0",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
   "license": "MIT",
-  "scripts": {
-    "install": "node-pre-gyp install --fallback-to-build"
+  "files": [
+    "lib/index.js",
+    "lib/index.d.ts",
+    "lib/fileLock.js",
+    "prebuilds",
+    "src",
+    "binding.gyp"
+  ],
+  "engines": {
+    "node": ">=16"
   },
-  "binary": {
-    "module_name": "file_lock",
-    "module_path": "./lib/binding/napi-v{napi_build_version}-{platform}-{libc}-{arch}",
-    "host": "https://github.com/kanweiwei/file-lock/releases/download/",
-    "remote_path": "v{version}",
-    "package_name": "napi-v{napi_build_version}-{platform}-{libc}-{arch}.tar.gz",
-    "napi_versions": [
-      6
-    ]
+  "scripts": {
+    "install": "node-gyp-build",
+    "build": "node-gyp rebuild",
+    "prebuild": "prebuildify --napi",
+    "test": "node test/index.test.js"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/kanweiwei/file-lock.git"
   },
   "dependencies": {
-    "@mapbox/node-pre-gyp": "^1.0.9",
-    "node-addon-api": "^5.0.0"
+    "node-addon-api": "^5.0.0",
+    "node-gyp-build": "^4.8.4"
   },
-  "gypfile": true,
   "devDependencies": {
-    "node-pre-gyp-github": "^1.4.4"
-  }
+    "node-gyp": "^12.4.0",
+    "prebuildify": "^6.0.1"
+  },
+  "gypfile": true
 }

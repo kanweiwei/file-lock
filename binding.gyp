@@ -1,4 +1,7 @@
 {
+    "variables": {
+        "module_name": "file_lock"
+    },
     "targets": [
         {
             "target_name": "<(module_name)",
@@ -23,22 +26,14 @@
                     'xcode_settings': {
                         'GCC_ENABLE_CPP_EXCEPTIONS': 'YES',
                         'CLANG_CXX_LIBRARY': 'libc++',
-                        'MACOSX_DEPLOYMENT_TARGET': '10.7',
+                        'MACOSX_DEPLOYMENT_TARGET': '10.15',
                     },
+                }],
+                ["OS=='linux'", {
+                    'cflags+': ['-fvisibility=hidden'],
                 }],
             ],
             'defines': ['NAPI_DISABLE_CPP_EXCEPTIONS'],
-        },
-        {
-            "target_name": "action_after_build",
-            "type": "none",
-            "dependencies": ["<(module_name)"],
-            "copies": [
-                {
-                    "files": ["<(PRODUCT_DIR)/<(module_name).node"],
-                    "destination": "<(module_path)"
-                }
-            ]
         }
     ],
 
