@@ -79,10 +79,10 @@ jobs:
           echo "ARTIFACT_TARGET=${{ matrix.target }}" | tr '/' '-' >> $GITHUB_ENV
           
       - name: Configure build
-        run: npx --yes node-gyp configure --arch=${{ env.TARGET }}
+        run: npx node-gyp configure --arch=${{ env.TARGET }}
 
       - name: Build binaries
-        run: npx --yes node-gyp build --arch=${{ env.TARGET }}
+        run: npx node-gyp build --arch=${{ env.TARGET }}
 
       - name: Run tests
         run: node --test test/index.test.js
@@ -122,7 +122,7 @@ jobs:
           yarn install --ignore-scripts
 
       - name: Build binaries
-        run: npx --yes node-gyp configure && npx --yes node-gyp build
+        run: npx node-gyp configure && npx node-gyp build
 
       - name: Run tests
         run: node --test test/index.test.js
