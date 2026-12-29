@@ -80,21 +80,21 @@ jobs:
       - name: Run tests
         run: node --test test/index.test.js
 
-      - name: Stage binary
+      - name: Package prebuilds
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         run: |
-          TRIPLE=$(node -p "(() => { const p = process.platform; const libc = p !== 'linux' ? 'unknown' : (process.report.getReport().header.glibcVersionRuntime ? 'glibc' : 'musl'); return ['napi-v6', p, libc, process.arch].join('-') })()")
-          mkdir -p "lib/binding/$TRIPLE"
-          cp build/Release/file_lock.node "lib/binding/$TRIPLE/file_lock.node"
-          echo "staged lib/binding/$TRIPLE/file_lock.node"
+          ARGS="--napi --arch=${{ env.TARGET }}"
+          if [ "$RUNNER_OS" = "Linux" ]; then ARGS="$ARGS --tag-libc"; fi
+          npx prebuildify $ARGS
+          find prebuilds -type f | sort
 
-      - name: Upload binary
+      - name: Upload prebuilds
         if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v4
         with:
-          name: binary-${{ matrix.os }}-${{ matrix.target }}
-          path: lib/binding/*/file_lock.node
+          name: prebuilds-${{ matrix.os }}-${{ matrix.target }}
+          path: prebuilds/*/*.node
           retention-days: 7
   build-qemu:
     runs-on: ubuntu-latest
@@ -136,14 +136,14 @@ jobs:
             --build-arg NODE_VERSION=${{ matrix.node }} \
             .
           CONTAINER_ID=$(docker create -it file-lock-builder)
-          docker cp $CONTAINER_ID:/usr/src/build/lib/binding ./lib/binding
-          find lib/binding -type f | sort
-      - name: Upload binary
+          docker cp $CONTAINER_ID:/usr/src/build/prebuilds ./prebuilds
+          find prebuilds -type f | sort
+      - name: Upload prebuilds
         uses: actions/upload-artifact@v4
         if: matrix.node == 20 && startsWith(github.ref, 'refs/tags/')
         with:
-          name: binary-qemu-${{ matrix.variant }}-${{ matrix.target }}
-          path: lib/binding/*/file_lock.node
+          name: prebuilds-qemu-${{ matrix.variant }}-${{ matrix.target }}
+          path: prebuilds/*/*.node
           retention-days: 7
   release:
     runs-on: ubuntu-latest
@@ -156,35 +156,16 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
-          pattern: binary-*
+          path: prebuilds
+          pattern: prebuilds-*
           merge-multiple: true
 
-      - name: Assemble prebuilt binaries
+      - name: Check prebuilt binaries
         shell: bash
-        run: |
-          mkdir -p lib/binding
-          for d in artifacts/*/; do
-            triple=$(basename "$d")
-            mkdir -p "lib/binding/$triple"
-            cp "$d/file_lock.node" "lib/binding/$triple/file_lock.node"
-          done
-          find lib/binding -type f | sort
+        run: find prebuilds -type f | sort
 
       - name: Publish to npm
         uses: JS-DevTools/npm-publish@v1
         with:
           token: ${{ secrets.NPM_TOKEN }}
           access: public
-
-      - name: Upload binaries to the GitHub Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
-          for f in lib/binding/*/file_lock.node; do
-            cp "$f" "file_lock-$(basename "$(dirname "$f")").node"
-          done
-          gh release upload "$TAG" file_lock-*.node --clobber

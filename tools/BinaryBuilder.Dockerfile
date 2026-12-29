@@ -17,10 +17,13 @@ RUN npx node-gyp build
 
 RUN node --test test/index.test.js
 
-RUN TRIPLE=$(node -p "(() => { const p = process.platform; const libc = p !== 'linux' ? 'unknown' : (process.report.getReport().header.glibcVersionRuntime ? 'glibc' : 'musl'); return ['napi-v6', p, libc, process.arch].join('-') })()") \
-    && mkdir -p "lib/binding/$TRIPLE" \
-    && cp build/Release/file_lock.node "lib/binding/$TRIPLE/file_lock.node" \
-    && ls -l "lib/binding/$TRIPLE"
+# Same layout prebuildify --napi --tag-libc produces (see node-gyp-build):
+# prebuilds/<platform>-<arch>/<encoded-package-name>.<libc>.node
+RUN PLATFORM_ARCH=$(node -p "process.platform + '-' + process.arch") \
+    && LIBC=$(node -p "process.report.getReport().header.glibcVersionRuntime ? 'glibc' : 'musl'") \
+    && mkdir -p "prebuilds/$PLATFORM_ARCH" \
+    && cp build/Release/file_lock.node "prebuilds/$PLATFORM_ARCH/@camol+file-lock.$LIBC.node" \
+    && ls -l "prebuilds/$PLATFORM_ARCH"
 
 RUN (ldd build/Release/file_lock.node || true)
 

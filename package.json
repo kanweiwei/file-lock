@@ -8,8 +8,7 @@
     "lib/index.js",
     "lib/index.d.ts",
     "lib/fileLock.js",
-    "lib/binding",
-    "scripts/install.js",
+    "prebuilds",
     "src",
     "binding.gyp"
   ],
@@ -17,8 +16,9 @@
     "node": ">=16"
   },
   "scripts": {
-    "install": "node scripts/install.js",
+    "install": "node-gyp-build",
     "build": "node-gyp rebuild",
+    "prebuild": "prebuildify --napi",
     "test": "node test/index.test.js"
   },
   "repository": {
@@ -26,7 +26,11 @@
     "url": "https://github.com/kanweiwei/file-lock.git"
   },
   "dependencies": {
-    "node-addon-api": "^5.0.0"
+    "node-addon-api": "^5.0.0",
+    "node-gyp-build": "^4.8.4"
+  },
+  "devDependencies": {
+    "prebuildify": "^6.0.1"
   },
   "gypfile": true
 }

@@ -23,16 +23,13 @@
 yarn add @camol/file-lock
 ```
 
-安装时按这个顺序取二进制（`scripts/install.js`）：
+预编译二进制用 `prebuildify` + `node-gyp-build` 管理：
 
-1. 包里自带的预编译二进制：`lib/binding/napi-v6-<platform>-<libc>-<arch>/file_lock.node`
-2. 没有就从 GitHub Release 下载 `file_lock-napi-v6-<platform>-<libc>-<arch>.node`
-3. 还没有（或下载失败）就本地 `node-gyp rebuild` 编译 —— 需要 C++ 工具链：
-   Windows 为 Visual Studio Build Tools，macOS 为 Xcode Command Line Tools，Linux 为 gcc/g++ + python3
-4. 编译也失败 → 打印警告但**不中断安装**，库会降级成 `unsupported`（`acquire()` 返回 `{ ok: false, reason: 'unsupported' }`）
-
-环境变量：`FILE_LOCK_FORCE_BUILD=1`（强制本地编译）、`FILE_LOCK_SKIP_DOWNLOAD=1`（不下载）、
-`FILE_LOCK_BINARY_HOST=https://...`（覆盖下载地址前缀）。也可以用 `npm run build` 手动编译。
+- npm 包里自带各平台的预编译二进制：`prebuilds/<platform>-<arch>/@camol+file-lock.<libc>.node`
+- `install` 钩子是 `node-gyp-build`：命中预编译直接用；没命中（或 `--build-from-source`）就 `node-gyp rebuild` 本地编译
+- 本地编译需要 C++ 工具链：Windows 为 Visual Studio Build Tools，macOS 为 Xcode Command Line Tools，Linux 为 gcc/g++ + python3
+- 运行时 `lib/index.js` 也通过 `node-gyp-build` 懒加载；找不到二进制时 `acquire()` 返回 `{ ok: false, reason: 'unsupported' }`，不会让进程起不来
+- 也可以用 `npm run build` 手动编译，`npm run prebuild` 生成当前平台的预编译二进制
 
 # Usage
 
