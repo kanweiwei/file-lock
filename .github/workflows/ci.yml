@@ -94,7 +94,12 @@ jobs:
         if: (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && matrix.os != 'ubuntu-latest'
         shell: bash
         run: |
-          ARGS="--napi --arch=${{ env.TARGET }}"
+          # prebuildify defaults to the newest node target, but node 26 has no
+          # win-x86 headers any more, so the 32-bit windows binary cannot be
+          # built against it. Building for the node that is actually running
+          # keeps the napi binary usable and works for every target here.
+          NODE_TARGET=$(node -p process.versions.node)
+          ARGS="--napi --arch=${{ env.TARGET }} --target=node@$NODE_TARGET"
           if [ "$RUNNER_OS" = "Linux" ]; then ARGS="$ARGS --tag-libc"; fi
           npx prebuildify $ARGS
           find prebuilds -type f | sort
@@ -130,7 +135,8 @@ jobs:
       - name: Package prebuilds
         shell: bash
         run: |
-          npx prebuildify --napi --tag-libc
+          NODE_TARGET=$(node -p process.versions.node)
+          npx prebuildify --napi --tag-libc --target=node@$NODE_TARGET
           find prebuilds -type f | sort
 
       - name: Upload prebuilds
