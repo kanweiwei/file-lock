@@ -8,11 +8,14 @@
 
 # Support
 
-| os      | arch              | support |
-| ------- | ----------------- | ------- |
-| windows | x64 / arm64       | ✅      |
-| mac     | x64 / arm64       | ✅      |
-| linux   | x64 / arm64       | ✅      |
+| os      | arch                       | prebuilt |
+| ------- | -------------------------- | -------- |
+| windows | x64 / ia32                 | ✅       |
+| windows | arm64                      | 无，需本地编译 |
+| mac     | x64 / arm64                | ✅       |
+| linux   | x64 / arm64（glibc / musl） | ✅       |
+
+标注“无，需本地编译”的平台不会下载到预编译二进制，安装时走 `node-gyp rebuild`，需要本机有 C++ 工具链。
 
 原生模块**懒加载**：`require` 时不会加载 `.node`，首次 `acquire()` 才加载。
 找不到二进制时 `acquire()` 返回 `{ ok: false, reason: 'unsupported' }`，不会让进程启动失败。
