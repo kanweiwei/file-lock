@@ -1,6 +1,8 @@
 #include "file_lock.h"
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <vector>
 
 namespace
@@ -30,6 +32,27 @@ std::string ErrorMessage(const char *what, int code)
 {
     return std::string(what) + " (code " + std::to_string(code) + ")";
 }
+
+// close -> reopen 之间，别的进程（同步客户端的独占探测、另一个编辑器）可能
+// 刚好拿到句柄，这时 reopen 会失败。这种占用通常只持续几毫秒，所以重试几次，
+// 而不是把已经写完的保存报成失败。
+const int kReopenRetries = 5;
+const int kReopenDelayMs = 50;
+
+void SleepFor(int ms)
+{
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
+
+// 只有「被占用」这类瞬时错误才值得重试
+bool IsTransientOpenError(int code)
+{
+#ifdef _WIN32
+    return code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION;
+#else
+    return code == EWOULDBLOCK || code == EAGAIN || code == EBUSY || code == ETXTBSY;
+#endif
+}
 } // namespace
 
 Napi::Object FileLock::Init(Napi::Env env, Napi::Object exports)
@@ -37,6 +60,7 @@ Napi::Object FileLock::Init(Napi::Env env, Napi::Object exports)
     Napi::Function func = DefineClass(env, "FileLock",
                                       {
                                           InstanceMethod("open", &FileLock::Open),
+                                          InstanceMethod("reopen", &FileLock::Reopen),
                                           InstanceMethod("isLocked", &FileLock::IsLocked),
                                           InstanceMethod("size", &FileLock::Size),
                                           InstanceMethod("readAt", &FileLock::ReadAt),
@@ -87,6 +111,51 @@ void FileLock::Close()
     this->m_bLocked = false;
 }
 
+// 独占打开文件。成功返回 true 并持有句柄；失败返回 false，errCode 为平台错误码
+// （GetLastError / errno）。不抛异常。
+bool FileLock::OpenHandle(bool allowRead, int &errCode)
+{
+    errCode = 0;
+
+#ifdef _WIN32
+    // Only Windows has share modes; on POSIX flock is advisory so allowRead is ignored.
+    std::wstring wpath = Utf8ToWide(this->m_sFilePath);
+    if (wpath.empty())
+    {
+        errCode = ERROR_INVALID_NAME;
+        return false;
+    }
+
+    DWORD shareMode = allowRead ? FILE_SHARE_READ : 0;
+    HANDLE hFile = CreateFileW(wpath.c_str(), GENERIC_READ | GENERIC_WRITE, shareMode, NULL,
+                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+    {
+        errCode = static_cast<int>(GetLastError());
+        return false;
+    }
+    this->m_hFileHandle = hFile;
+#else
+    (void)allowRead;
+    int fd = ::open(this->m_sFilePath.c_str(), O_RDWR | O_CLOEXEC);
+    if (fd < 0)
+    {
+        errCode = errno;
+        return false;
+    }
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0)
+    {
+        errCode = errno;
+        ::close(fd); // 失败时不要泄漏 fd
+        return false;
+    }
+    this->m_nFd = fd;
+#endif
+
+    this->m_bLocked = true;
+    return true;
+}
+
 // open(allowRead = true) -> { ok: boolean, code: number }
 //
 // 成功时持有句柄；失败时返回平台错误码（GetLastError / errno），不抛异常。
@@ -105,45 +174,66 @@ Napi::Value FileLock::Open(const Napi::CallbackInfo &info)
         return res;
     }
 
-#ifdef _WIN32
-    // Only Windows has share modes; on POSIX flock is advisory so allowRead is ignored.
     bool allowRead = info.Length() > 0 ? info[0].ToBoolean().Value() : true;
-
-    std::wstring wpath = Utf8ToWide(this->m_sFilePath);
-    if (wpath.empty())
+    int errCode = 0;
+    if (!this->OpenHandle(allowRead, errCode))
     {
-        res.Set("code", Napi::Number::New(env, ERROR_INVALID_NAME));
+        res.Set("code", Napi::Number::New(env, static_cast<double>(errCode)));
         return res;
     }
 
-    DWORD shareMode = allowRead ? FILE_SHARE_READ : 0;
-    HANDLE hFile = CreateFileW(wpath.c_str(), GENERIC_READ | GENERIC_WRITE, shareMode, NULL,
-                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hFile == INVALID_HANDLE_VALUE)
-    {
-        res.Set("code", Napi::Number::New(env, static_cast<double>(GetLastError())));
-        return res;
-    }
-    this->m_hFileHandle = hFile;
-#else
-    int fd = ::open(this->m_sFilePath.c_str(), O_RDWR | O_CLOEXEC);
-    if (fd < 0)
-    {
-        res.Set("code", Napi::Number::New(env, errno));
-        return res;
-    }
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0)
-    {
-        int err = errno;
-        ::close(fd); // 失败时不要泄漏 fd
-        res.Set("code", Napi::Number::New(env, err));
-        return res;
-    }
-    this->m_nFd = fd;
-#endif
-
-    this->m_bLocked = true;
     res.Set("ok", Napi::Boolean::New(env, true));
+    return res;
+}
+
+// reopen(allowRead = true, retries = 5, delayMs = 50) -> { ok, code, attempts }
+//
+// close -> reopen 用来产生 NTFS USN 的 CLOSE 记录。close 到 reopen 之间如果刚好有
+// 别的进程拿到句柄，reopen 会因为共享冲突失败，所以对「被占用」这类瞬时错误重试。
+// 返回的 attempts 是实际尝试次数（1 = 第一次就成功）。
+Napi::Value FileLock::Reopen(const Napi::CallbackInfo &info)
+{
+    Napi::Env env = info.Env();
+
+    Napi::Object res = Napi::Object::New(env);
+    res.Set("ok", Napi::Boolean::New(env, false));
+    res.Set("code", Napi::Number::New(env, 0));
+    res.Set("attempts", Napi::Number::New(env, 0));
+
+    bool allowRead = info.Length() > 0 ? info[0].ToBoolean().Value() : true;
+    int retries = info.Length() > 1 ? info[1].As<Napi::Number>().Int32Value() : kReopenRetries;
+    int delayMs = info.Length() > 2 ? info[2].As<Napi::Number>().Int32Value() : kReopenDelayMs;
+    if (retries < 0)
+    {
+        retries = 0;
+    }
+    if (delayMs < 0)
+    {
+        delayMs = 0;
+    }
+
+    this->Close();
+
+    int attempts = 0;
+    int errCode = 0;
+    while (true)
+    {
+        attempts++;
+        if (this->OpenHandle(allowRead, errCode))
+        {
+            res.Set("ok", Napi::Boolean::New(env, true));
+            res.Set("attempts", Napi::Number::New(env, attempts));
+            return res;
+        }
+        if (attempts > retries || !IsTransientOpenError(errCode))
+        {
+            break;
+        }
+        SleepFor(delayMs);
+    }
+
+    res.Set("code", Napi::Number::New(env, static_cast<double>(errCode)));
+    res.Set("attempts", Napi::Number::New(env, attempts));
     return res;
 }
 

@@ -76,6 +76,17 @@ test('writeAll writes content and keeps the lock', async () => {
   res.lock.release()
 })
 
+test('writeAll with reopen option closes and reopens the handle', async () => {
+  const file = tmpFile('reopen-opt.txt', 'hello')
+
+  const res = await acquire(file)
+  const w = await res.lock.writeAll(Buffer.from('changed'), { reopen: true })
+  assert.strictEqual(w.ok, true)
+  assert.strictEqual(res.lock.isLocked(), true)
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'changed')
+  res.lock.release()
+})
+
 test('writeAll with shorter content truncates', async () => {
   const file = tmpFile('d.txt', 'a very long original content')
 
@@ -161,6 +172,37 @@ test(
     assert.strictEqual(fs.readFileSync(file, 'utf8'), 'ok')
   }
 )
+
+test('reopen retries and reports busy when the file is taken', async () => {
+  const file = tmpFile('reopen-busy.txt', 'hello')
+
+  const lock = (await acquire(file)).lock
+  lock.release()
+
+  // hold the file with another handle so that the reopen hits a sharing violation
+  const other = await acquire(file)
+  assert.strictEqual(other.ok, true)
+
+  const res = lock._native.reopen(true, 2, 10)
+  assert.strictEqual(res.ok, false)
+  // one initial attempt plus two retries
+  assert.strictEqual(res.attempts, 3)
+  assert.strictEqual(typeof res.code, 'number')
+
+  other.lock.release()
+})
+
+test('reopen succeeds on the first attempt when the file is free', async () => {
+  const file = tmpFile('reopen-ok.txt', 'hello')
+
+  const lock = (await acquire(file)).lock
+  const res = lock._native.reopen(true)
+  assert.strictEqual(res.ok, true)
+  assert.strictEqual(res.attempts, 1)
+  assert.strictEqual(lock.isLocked(), true)
+
+  lock.release()
+})
 
 test('writeFromFile fails when src equals the locked file', async () => {
   const file = tmpFile('self.txt', 'do not lose me')

@@ -35,6 +35,7 @@ public:
     ~FileLock();
 
     Napi::Value Open(const Napi::CallbackInfo &info);
+    Napi::Value Reopen(const Napi::CallbackInfo &info);
     Napi::Value IsLocked(const Napi::CallbackInfo &info);
     Napi::Value Size(const Napi::CallbackInfo &info);
     Napi::Value ReadAt(const Napi::CallbackInfo &info);
@@ -47,6 +48,7 @@ public:
 
 private:
     void Close();
+    bool OpenHandle(bool allowRead, int &errCode);
 
     bool m_bLocked = false;
     std::string m_sFilePath;

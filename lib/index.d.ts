@@ -1,4 +1,4 @@
-// Type definitions for @camol/file-lock 2.0.0
+// Type definitions for @camol/file-lock 2.0.1
 
 declare class FileLock {
   constructor(filePath: string, options?: FileLock.AcquireOptions)
@@ -31,13 +31,16 @@ declare class FileLock {
   readAll(): Promise<Buffer>
 
   /**
-   * 通过锁句柄覆盖写整个文件：truncate(0) -> 分块写 -> flush -> close -> reopen
-   * close -> reopen 会产生 USN 的 CLOSE 事件（坚果云靠它触发同步）
+   * 通过锁句柄覆盖写整个文件：truncate(0) -> 分块写 -> flush
+   *
+   * 默认写完不关闭句柄；传 { reopen: true } 时会在 flush 之后 close -> reopen，
+   * 产生 USN 的 CLOSE 事件（同步客户端靠它触发同步），reopen 被别的进程占用时
+   * 会在原生层重试（默认 5 次 × 50ms）
    */
-  writeAll(data: Uint8Array | ArrayBuffer): Promise<FileLock.WriteResult>
+  writeAll(data: Uint8Array | ArrayBuffer, options?: FileLock.WriteOptions): Promise<FileLock.WriteResult>
 
   /** 同上，内容来自另一个文件（流式） */
-  writeFromFile(srcPath: string): Promise<FileLock.WriteResult>
+  writeFromFile(srcPath: string, options?: FileLock.WriteOptions): Promise<FileLock.WriteResult>
 
   /** @deprecated 用 acquire() */
   lock(): boolean
@@ -64,10 +67,20 @@ declare namespace FileLock {
     code?: number
   }
 
+  interface WriteOptions {
+    /** flush 之后 close -> reopen 一次，产生 USN 的 CLOSE 事件。默认 false（保持句柄不关） */
+    reopen?: boolean
+  }
+
   interface WriteResult {
     ok: boolean
     reason?: LockFailureReason
     code?: number
+    /**
+     * 仅当 ok 为 false 时可能出现：内容已经写进磁盘，只是最后那次 reopen 没成功
+     * （句柄已释放，isLocked() 为 false），此时锁已经丢了，需要重新 acquire()
+     */
+    written?: boolean
   }
 
   /** 独占打开一个文件（Windows: share=READ；POSIX: open + flock(LOCK_EX|LOCK_NB)） */
