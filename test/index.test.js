@@ -162,6 +162,16 @@ test(
   }
 )
 
+test('writeFromFile fails when src equals the locked file', async () => {
+  const file = tmpFile('self.txt', 'do not lose me')
+
+  const res = await acquire(file)
+  const w = await res.lock.writeFromFile(file)
+  assert.strictEqual(w.ok, false)
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'do not lose me')
+  res.lock.release()
+})
+
 test('deprecated 1.x API still works', async () => {
   const FileLock = require('../lib/index')
   const file = tmpFile('j.txt', 'legacy')
