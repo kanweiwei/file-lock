@@ -105,9 +105,10 @@ Napi::Value FileLock::Open(const Napi::CallbackInfo &info)
         return res;
     }
 
+#ifdef _WIN32
+    // Only Windows has share modes; on POSIX flock is advisory so allowRead is ignored.
     bool allowRead = info.Length() > 0 ? info[0].ToBoolean().Value() : true;
 
-#ifdef _WIN32
     std::wstring wpath = Utf8ToWide(this->m_sFilePath);
     if (wpath.empty())
     {
