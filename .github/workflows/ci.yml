@@ -199,6 +199,9 @@ jobs:
           retention-days: 7
   release:
     runs-on: ubuntu-latest
+    permissions:
+      # required by the `gh release create` step at the end of the job
+      contents: write
     needs:
       - build
       - build-linux-x64
@@ -208,6 +211,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v7
+        with:
+          # full history so `gh release create --generate-notes` can list commits
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
@@ -243,3 +249,16 @@ jobs:
           else
             npm publish --access public --dry-run
           fi
+
+      - name: Create GitHub release
+        # the npm tarball already ships the binaries in prebuilds/; the release is
+        # for humans (notes + the same binaries as a zip). tags only: a
+        # workflow_dispatch run is a dry-run and must not create a release.
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          zip -qr "prebuilds-$GITHUB_REF_NAME.zip" prebuilds
+          gh release create "$GITHUB_REF_NAME" "prebuilds-$GITHUB_REF_NAME.zip" \
+            --title "$GITHUB_REF_NAME" --generate-notes
