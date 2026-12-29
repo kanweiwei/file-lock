@@ -23,6 +23,10 @@
 yarn add @camol/file-lock
 ```
 
+安装时用 `node-gyp` 从源码编译（需要 C++ 工具链：Windows 为 Visual Studio Build Tools，
+macOS 为 Xcode Command Line Tools，Linux 为 gcc/g++ + python3）。
+也可以用 `npm run build` 手动编译。
+
 # Usage
 
 ```javascript

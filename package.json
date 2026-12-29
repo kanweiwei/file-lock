@@ -16,29 +16,15 @@
     "node": ">=16"
   },
   "scripts": {
-    "install": "node-pre-gyp install --fallback-to-build",
+    "build": "node-gyp rebuild",
     "test": "node test/index.test.js"
-  },
-  "binary": {
-    "module_name": "file_lock",
-    "module_path": "./lib/binding/napi-v{napi_build_version}-{platform}-{libc}-{arch}",
-    "host": "https://github.com/kanweiwei/file-lock/releases/download/",
-    "remote_path": "v{version}",
-    "package_name": "napi-v{napi_build_version}-{platform}-{libc}-{arch}.tar.gz",
-    "napi_versions": [
-      6
-    ]
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/kanweiwei/file-lock.git"
   },
   "dependencies": {
-    "@mapbox/node-pre-gyp": "^1.0.9",
     "node-addon-api": "^5.0.0"
   },
-  "gypfile": true,
-  "devDependencies": {
-    "node-pre-gyp-github": "^1.4.4"
-  }
+  "gypfile": true
 }
