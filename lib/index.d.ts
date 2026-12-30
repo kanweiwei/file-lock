@@ -1,4 +1,4 @@
-// Type definitions for @camol/file-lock 2.0.2
+// Type definitions for @camol/file-lock 2.0.3
 
 declare class FileLock {
   constructor(filePath: string, options?: FileLock.AcquireOptions)
