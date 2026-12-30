@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - 'feat/**'
     tags:
       - '*'
 
@@ -27,7 +28,9 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - macos-latest
+          # macos-15-intel (x64) matches the x64 host/target below; macos-latest now
+          # points at arm64 runners whose queue can stall for many minutes.
+          - macos-15-intel
           - ubuntu-latest
           - windows-latest
         host:
@@ -35,22 +38,27 @@ jobs:
         target:
           - x64
         node:
-          - 16
+          - 20
         include:
+          # darwin-arm64 prebuilds on a native arm64 runner
+          - os: macos-15
+            node: 20
+            host: arm64
+            target: arm64
           - os: windows-latest
-            node: 16
+            node: 20
             host: x86
             target: x86
     name: ${{ matrix.os }} (node=${{ matrix.node }}, host=${{ matrix.host }}, target=${{ matrix.target }})
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v3
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           architecture: ${{ matrix.host }}
           
       - name: Add msbuild to PATH
-        uses: microsoft/setup-msbuild@v1.1
+        uses: microsoft/setup-msbuild@v3
         if: contains(matrix.os, 'windows')
         with:
           msbuild-architecture: ${{ matrix.target }}
@@ -67,28 +75,76 @@ jobs:
           else
             echo "TARGET=${{ matrix.target }}" >> $GITHUB_ENV
           fi
+          # artifact names must not contain '/', turn linux/arm64 into linux-arm64
+          echo "ARTIFACT_TARGET=${{ matrix.target }}" | tr '/' '-' >> $GITHUB_ENV
           
       - name: Configure build
-        run: yarn node-pre-gyp configure --target_arch=${{ env.TARGET }}
+        run: npx node-gyp configure --arch=${{ env.TARGET }}
 
       - name: Build binaries
-        run: yarn node-pre-gyp build --target_arch=${{ env.TARGET }}
-      
-      - name: Package prebuilt binaries
-        run: yarn node-pre-gyp package --target_arch=${{ env.TARGET }}
-        
-      - name: Upload binaries to commit artifacts
-        uses: actions/upload-artifact@v3
-        with: 
-          name: prebuilt-binaries
-          path: build/stage/*/*
-          retention-days: 7
+        run: npx node-gyp build --arch=${{ env.TARGET }}
 
-      - name: Upload binaries to GitHub Release
-        run: yarn install --ignore-scripts && yarn node-pre-gyp-github publish
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          NODE_PRE_GYP_GITHUB_TOKEN: ${{ github.token }}
+      - name: Run tests
+        run: node --test test/index.test.js
+
+      # ubuntu-latest is skipped here: its glibc x64 prebuild comes from the
+      # build-linux-x64 job below (built on an older glibc). Keeping both would
+      # produce two files at the same path once artifacts are merged.
+      - name: Package prebuilds
+        if: (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && matrix.os != 'ubuntu-latest'
+        shell: bash
+        run: |
+          # prebuildify defaults to the newest node target, but node 26 has no
+          # win-x86 headers any more, so the 32-bit windows binary cannot be
+          # built against it. Building for the node that is actually running
+          # keeps the napi binary usable and works for every target here.
+          NODE_TARGET=$(node -p process.versions.node)
+          ARGS="--napi --arch=${{ env.TARGET }} --target=node@$NODE_TARGET"
+          if [ "$RUNNER_OS" = "Linux" ]; then ARGS="$ARGS --tag-libc"; fi
+          npx prebuildify $ARGS
+          find prebuilds -type f | sort
+
+      - name: Upload prebuilds
+        if: (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && matrix.os != 'ubuntu-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: prebuilds-${{ matrix.os }}-${{ env.ARTIFACT_TARGET }}
+          path: prebuilds/*/*.node
+          retention-days: 7
+  build-linux-x64:
+    # Build the glibc x64 binary on an old distro so it also runs on older
+    # systems (ubuntu-latest images ship a very new glibc).
+    # The native ubuntu build above still runs tests on a modern glibc.
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    container: node:20-bullseye
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          corepack enable
+          yarn install --ignore-scripts
+
+      - name: Build binaries
+        run: npx node-gyp configure && npx node-gyp build
+
+      - name: Run tests
+        run: node --test test/index.test.js
+
+      - name: Package prebuilds
+        shell: bash
+        run: |
+          NODE_TARGET=$(node -p process.versions.node)
+          npx prebuildify --napi --tag-libc --target=node@$NODE_TARGET
+          find prebuilds -type f | sort
+
+      - name: Upload prebuilds
+        uses: actions/upload-artifact@v7
+        with:
+          name: prebuilds-bullseye-linux-x64
+          path: prebuilds/*/*.node
+          retention-days: 7
   build-qemu:
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
@@ -96,7 +152,7 @@ jobs:
       fail-fast: false
       matrix:
         node:
-          - 16
+          - 20
         target:
           - linux/arm64
         variant:
@@ -106,16 +162,18 @@ jobs:
           # musl x64 builds
           - target: linux/amd64
             variant: alpine
-            node: 16
+            node: 20
     name: ${{ matrix.variant }} (node=${{ matrix.node }}, target=${{ matrix.target }})
+    env:
+      ARTIFACT_TARGET: linux-${{ matrix.target == 'linux/arm64' && 'arm64' || 'x64' }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v2
+        uses: docker/setup-qemu-action@v4
 
       - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v2
+        uses: docker/setup-buildx-action@v4
 
       - name: Build binaries and test
         run: |
@@ -129,24 +187,59 @@ jobs:
             --build-arg NODE_VERSION=${{ matrix.node }} \
             .
           CONTAINER_ID=$(docker create -it file-lock-builder)
-          docker cp $CONTAINER_ID:/usr/src/build/build/ ./build
-      - name: Upload binaries to commit artifacts
-        uses: actions/upload-artifact@v3
-        if: matrix.node == 16
+          docker cp $CONTAINER_ID:/usr/src/build/prebuilds ./prebuilds
+          find prebuilds -type f | sort
+      - name: Upload prebuilds
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
         with:
-          name: prebuilt-binaries
-          path: build/stage/*/*
+          # artifact names must not contain '/', so linux/arm64 becomes linux-arm64
+          name: prebuilds-qemu-${{ matrix.variant }}-${{ env.ARTIFACT_TARGET }}
+          path: prebuilds/*/*.node
           retention-days: 7
+  release:
+    runs-on: ubuntu-latest
+    needs:
+      - build
+      - build-linux-x64
+      - build-qemu
+    # workflow_dispatch runs the same pipeline in npm dry-run mode (see below),
+    # which verifies artifact merging and packaging without publishing.
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Upload binaries to GitHub Release
-        run: yarn install --ignore-scripts && yarn node-pre-gyp-github publish
-        if: matrix.node == 16 && startsWith(github.ref, 'refs/tags/')
-        env:
-          NODE_PRE_GYP_GITHUB_TOKEN: ${{ github.token }}
-
-      - name: Npm Publish
-        if: matrix.node == 16 && startsWith(github.ref, 'refs/tags/')
-        uses: JS-DevTools/npm-publish@v1
+      - uses: actions/setup-node@v7
         with:
-          token: ${{ secrets.NPM_TOKEN }}
-          access: public
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: prebuilds
+          pattern: prebuilds-*
+          merge-multiple: true
+
+      - name: Check prebuilt binaries
+        shell: bash
+        run: find prebuilds -type f | sort
+
+      - name: Verify npm token
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm whoami
+
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: |
+          # Plain npm publish instead of JS-DevTools/npm-publish: that action
+          # parsed its dry-run input with Boolean(value), and action inputs are
+          # strings, so "false" was truthy and tag runs never actually
+          # published. Only a tag publishes; dispatch runs are a dry-run.
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            npm publish --access public
+          else
+            npm publish --access public --dry-run
+          fi
