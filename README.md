@@ -1,24 +1,27 @@
 # file-lock
 
-使用 node-addon-api 开发，用于独占打开文件，并通过这个独占句柄读写文件。
+Built with node-addon-api. Opens a file exclusively and reads and writes it through
+that same handle.
 
-- **Windows**：`CreateFileW(GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ)`
-  → 其他进程只能**只读**打开；写、删除、改名都会被拒绝
-- **POSIX**：`open(O_RDWR | O_CLOEXEC)` + `flock(LOCK_EX | LOCK_NB)`
+- **Windows**: `CreateFileW(GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ)`
+  -> other processes can only open the file **read only**; write, delete and rename are rejected
+- **POSIX**: `open(O_RDWR | O_CLOEXEC)` + `flock(LOCK_EX | LOCK_NB)`
 
 # Support
 
-| os      | arch                       | prebuilt |
-| ------- | -------------------------- | -------- |
-| windows | x64 / ia32                 | ✅       |
-| windows | arm64                      | 无，需本地编译 |
-| mac     | x64 / arm64                | ✅       |
-| linux   | x64 / arm64（glibc / musl） | ✅       |
+| os      | arch                          | prebuilt                  |
+| ------- | ----------------------------- | ------------------------- |
+| windows | x64 / ia32                    | ✅                        |
+| windows | arm64                         | no, build from source     |
+| mac     | x64 / arm64                   | ✅                        |
+| linux   | x64 / arm64 (glibc / musl)    | ✅                        |
 
-标注“无，需本地编译”的平台不会下载到预编译二进制，安装时走 `node-gyp rebuild`，需要本机有 C++ 工具链。
+Platforms marked "no, build from source" have no prebuilt binary to download, so the
+install runs `node-gyp rebuild` and needs a C++ toolchain locally.
 
-原生模块**懒加载**：`require` 时不会加载 `.node`，首次 `acquire()` 才加载。
-找不到二进制时 `acquire()` 返回 `{ ok: false, reason: 'unsupported' }`，不会让进程启动失败。
+The native module is loaded **lazily**: `require` does not load the `.node` file, the
+first `acquire()` does. When no binary is found, `acquire()` answers
+`{ ok: false, reason: 'unsupported' }` instead of failing the process start.
 
 # Install Package
 
@@ -26,13 +29,19 @@
 yarn add @camol/file-lock
 ```
 
-预编译二进制用 `prebuildify` + `node-gyp-build` 管理：
+Prebuilt binaries are managed with `prebuildify` + `node-gyp-build`:
 
-- npm 包里自带各平台的预编译二进制：`prebuilds/<platform>-<arch>/@camol+file-lock.<libc>.node`
-- `install` 钩子是 `node-gyp-build`：命中预编译直接用；没命中（或 `--build-from-source`）就 `node-gyp rebuild` 本地编译
-- 本地编译需要 C++ 工具链：Windows 为 Visual Studio Build Tools，macOS 为 Xcode Command Line Tools，Linux 为 gcc/g++ + python3
-- 运行时 `lib/index.js` 也通过 `node-gyp-build` 懒加载；找不到二进制时 `acquire()` 返回 `{ ok: false, reason: 'unsupported' }`，不会让进程起不来
-- 也可以用 `npm run build` 手动编译，`npm run prebuild` 生成当前平台的预编译二进制
+- the npm package ships the binary of every supported platform:
+  `prebuilds/<platform>-<arch>/@camol+file-lock.<libc>.node`
+- the `install` hook is `node-gyp-build`: it uses the prebuilt binary when it matches,
+  otherwise (or with `--build-from-source`) it runs `node-gyp rebuild`
+- a local build needs a C++ toolchain: Visual Studio Build Tools on Windows, Xcode
+  Command Line Tools on macOS, gcc/g++ + python3 on Linux
+- at runtime `lib/index.js` goes through `node-gyp-build` as well; when no binary is
+  found `acquire()` answers `{ ok: false, reason: 'unsupported' }` and the process
+  still starts
+- `npm run build` builds manually, `npm run prebuild` generates the binary of the
+  current platform
 
 # Usage
 
@@ -42,44 +51,46 @@ const { acquire } = require('@camol/file-lock')
 const res = await acquire('/tmp/xxx.docx')
 if (!res.ok) {
   // res.reason: 'busy' | 'denied' | 'missing' | 'unsupported' | 'io'
-  // res.code:   平台错误码（GetLastError / errno）
+  // res.code:   platform error code (GetLastError / errno)
   return
 }
 
 const lock = res.lock
-lock.filePath // 路径
+lock.filePath // path
 lock.isLocked() // true
-lock.touch() // 更新 mtime
+lock.touch() // updates mtime
 
-// 通过锁句柄写整个文件：truncate(0) -> 分块写 -> fsync（句柄保持不动）
+// write the whole file through the lock handle: truncate(0) -> chunked writes -> fsync
+// (the handle stays open the whole time)
 const r = await lock.writeAll(Buffer.from('hello'))
-// 或者从别的文件流式写
+// or stream it from another file
 // await lock.writeFromFile('/tmp/tmp.docx')
 
-// 通过锁句柄读
+// read through the lock handle
 const buf = await lock.readAll()
 
-lock.release() // 关闭句柄，幂等
+lock.release() // closes the handle, idempotent
 ```
 
 ## API
 
-| 方法 | 说明 |
+| method | description |
 | --- | --- |
-| `acquire(filePath, { allowRead = true })` | 独占打开，返回 `{ ok, lock?, reason?, code? }`，**不抛异常** |
-| `lock.isLocked()` | 是否还持有句柄 |
-| `lock.size()` | 文件大小 |
-| `lock.readAt(offset, length)` | 走锁句柄读 |
-| `lock.writeAt(offset, data)` | 走锁句柄写，返回写入字节数 |
-| `lock.truncate(size)` | 截断 / 扩展 |
+| `acquire(filePath, { allowRead = true })` | opens the file exclusively, returns `{ ok, lock?, reason?, code? }`, **never throws** |
+| `lock.isLocked()` | whether the handle is still held |
+| `lock.size()` | file size |
+| `lock.readAt(offset, length)` | reads through the lock handle |
+| `lock.writeAt(offset, data)` | writes through the lock handle, returns bytes written |
+| `lock.truncate(size)` | truncate / extend |
 | `lock.flush()` | `FlushFileBuffers` / `fsync` |
-| `lock.touch()` | 更新 mtime |
-| `lock.release()` | 关闭句柄，幂等 |
-| `lock.readAll()` | 走锁句柄读整个文件 |
-| `lock.writeAll(data)` | 覆盖写 + flush，返回 `{ ok, reason?, code? }` |
-| `lock.writeFromFile(srcPath)` | 同上，内容来自另一个文件 |
+| `lock.touch()` | updates mtime |
+| `lock.release()` | closes the handle, idempotent |
+| `lock.readAll()` | reads the whole file through the lock handle |
+| `lock.writeAll(data)` | overwrites the file + flush, returns `{ ok, reason?, code? }` |
+| `lock.writeFromFile(srcPath)` | same, with the content of another file |
 
-### 1.x 兼容（已废弃）
+### 1.x compatibility (deprecated)
 
-`new FileLock(path)` + `lock()` / `unlock()` / `isLocked()` / `getFilePath()` / `setFilePath()`
-仍然可用，但内部已经改成新实现，新代码请用 `acquire()`。
+`new FileLock(path)` + `lock()` / `unlock()` / `isLocked()` / `getFilePath()` /
+`setFilePath()` still work, but they now run on the new implementation. New code should
+use `acquire()`.

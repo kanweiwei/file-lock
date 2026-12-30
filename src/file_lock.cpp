@@ -23,7 +23,8 @@ std::wstring Utf8ToWide(const std::string &s)
 }
 #endif
 
-// 单次系统调用的最大传输量（与 JS 层的分块大小无关，只是防御）
+// Maximum transfer size for a single syscall (independent of the JS chunk size,
+// this is only a safety net)
 const size_t kMaxTransfer = 1u << 24;
 
 std::string ErrorMessage(const char *what, int code)
@@ -88,8 +89,9 @@ void FileLock::Close()
     this->m_bLocked = false;
 }
 
-// 独占打开文件。成功返回 true 并持有句柄；失败返回 false，errCode 为平台错误码
-// （GetLastError / errno）。不抛异常。
+// Opens the file exclusively. Returns true and holds the handle on success; on
+// failure returns false with errCode set to the platform error code
+// (GetLastError / errno). Never throws.
 bool FileLock::OpenHandle(bool allowRead, int &errCode)
 {
     errCode = 0;
@@ -123,7 +125,7 @@ bool FileLock::OpenHandle(bool allowRead, int &errCode)
     if (flock(fd, LOCK_EX | LOCK_NB) != 0)
     {
         errCode = errno;
-        ::close(fd); // 失败时不要泄漏 fd
+        ::close(fd); // don't leak the fd when the lock fails
         return false;
     }
     this->m_nFd = fd;
@@ -135,7 +137,8 @@ bool FileLock::OpenHandle(bool allowRead, int &errCode)
 
 // open(allowRead = true) -> { ok: boolean, code: number }
 //
-// 成功时持有句柄；失败时返回平台错误码（GetLastError / errno），不抛异常。
+// Holds the handle on success; returns the platform error code (GetLastError /
+// errno) on failure. Never throws.
 Napi::Value FileLock::Open(const Napi::CallbackInfo &info)
 {
     Napi::Env env = info.Env();
@@ -146,7 +149,7 @@ Napi::Value FileLock::Open(const Napi::CallbackInfo &info)
 
     if (this->m_bLocked)
     {
-        // 已经持有句柄，视为成功（幂等）
+        // the handle is already held: treat as success (idempotent)
         res.Set("ok", Napi::Boolean::New(env, true));
         return res;
     }
@@ -265,7 +268,7 @@ Napi::Value FileLock::ReadAt(const Napi::CallbackInfo &info)
     return Napi::Buffer<char>::Copy(env, buf.data(), total);
 }
 
-// writeAt(offset, data) -> number（写入的字节数）
+// writeAt(offset, data) -> number (bytes written)
 Napi::Value FileLock::WriteAt(const Napi::CallbackInfo &info)
 {
     Napi::Env env = info.Env();
@@ -401,7 +404,7 @@ Napi::Value FileLock::Flush(const Napi::CallbackInfo &info)
     return env.Undefined();
 }
 
-// touch() —— 更新 mtime
+// touch() - updates mtime
 Napi::Value FileLock::Touch(const Napi::CallbackInfo &info)
 {
     Napi::Env env = info.Env();
@@ -431,7 +434,7 @@ Napi::Value FileLock::Touch(const Napi::CallbackInfo &info)
     return env.Undefined();
 }
 
-// release() —— 关闭句柄，幂等
+// release() - closes the handle, idempotent
 Napi::Value FileLock::Release(const Napi::CallbackInfo &info)
 {
     this->Close();

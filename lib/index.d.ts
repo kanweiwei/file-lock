@@ -7,13 +7,13 @@ declare class FileLock {
 
   isLocked(): boolean
 
-  /** 文件大小（字节） */
+  /** File size in bytes */
   size(): number
 
-  /** 走锁句柄读 */
+  /** Reads through the lock handle */
   readAt(offset: number, length: number): Buffer
 
-  /** 走锁句柄写，返回写入的字节数 */
+  /** Writes through the lock handle, returns the number of bytes written */
   writeAt(offset: number, data: Uint8Array): number
 
   truncate(size: number): void
@@ -21,28 +21,28 @@ declare class FileLock {
   /** FlushFileBuffers / fsync */
   flush(): void
 
-  /** 更新 mtime */
+  /** Updates mtime */
   touch(): void
 
-  /** 关闭句柄，幂等 */
+  /** Closes the handle, idempotent */
   release(): void
 
-  /** 走锁句柄读整个文件 */
+  /** Reads the whole file through the lock handle */
   readAll(): Promise<Buffer>
 
-  /** 通过锁句柄覆盖写整个文件：truncate(0) -> 分块写 -> flush，句柄保持独占 */
+  /** Overwrites the whole file through the lock handle: truncate(0) -> chunked writes -> flush, the handle stays exclusive */
   writeAll(data: Uint8Array | ArrayBuffer): Promise<FileLock.WriteResult>
 
-  /** 同上，内容来自另一个文件（流式） */
+  /** Same as writeAll, but the content comes from another file (streamed) */
   writeFromFile(srcPath: string): Promise<FileLock.WriteResult>
 
-  /** @deprecated 用 acquire() */
+  /** @deprecated use acquire() */
   lock(): boolean
-  /** @deprecated 用 release() */
+  /** @deprecated use release() */
   unlock(): boolean
-  /** @deprecated 用 filePath */
+  /** @deprecated use filePath */
   getFilePath(): string
-  /** @deprecated 换路径请用 release() + acquire() */
+  /** @deprecated use release() + acquire() to change the path */
   setFilePath(filePath: string): boolean
 }
 
@@ -50,7 +50,7 @@ declare namespace FileLock {
   type LockFailureReason = 'busy' | 'denied' | 'missing' | 'unsupported' | 'io'
 
   interface AcquireOptions {
-    /** 允许其他进程只读打开，默认 true */
+    /** Other processes may still open the file read only, defaults to true */
     allowRead?: boolean
   }
 
@@ -67,10 +67,10 @@ declare namespace FileLock {
     code?: number
   }
 
-  /** 独占打开一个文件（Windows: share=READ；POSIX: open + flock(LOCK_EX|LOCK_NB)） */
+  /** Opens a file exclusively (Windows: share=READ; POSIX: open + flock(LOCK_EX|LOCK_NB)) */
   function acquire(filePath: string, options?: AcquireOptions): Promise<AcquireResult>
 
-  /** 原生模块是否可用（不可用时 acquire 返回 reason:'unsupported'） */
+  /** Whether the native module is available (acquire answers reason:'unsupported' otherwise) */
   function isSupported(): boolean
 
   function reasonFromCode(code: number): LockFailureReason

@@ -18,14 +18,17 @@
 
 // FileLock
 //
-// 持有「以独占方式打开的文件句柄」，并允许调用方通过这个句柄读写。
+// Holds an exclusively opened file handle and lets the caller read and write
+// through that very handle.
 //
 // Windows: CreateFileW(GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ)
-//          -> 其他进程只能只读打开；写、删除、改名都会被拒绝
+//          -> other processes can only open it read only; write, delete and
+//             rename are rejected
 // POSIX:   open(O_RDWR | O_CLOEXEC) + flock(LOCK_EX | LOCK_NB)
 //
-// 原生层只提供同步原语（open / readAt / writeAt / truncate / flush / touch /
-// release），分块、fsync 等组合动作在 lib/index.js 里做。
+// The native layer only provides synchronous primitives (open / readAt / writeAt /
+// truncate / flush / touch / release); chunking, fsync and other composed
+// operations live in lib/index.js.
 class FileLock : public Napi::ObjectWrap<FileLock>
 {
 public:

@@ -30,7 +30,7 @@ test('acquire / release', async () => {
   res.lock.release()
   assert.strictEqual(res.lock.isLocked(), false)
 
-  // release 之后再锁一次应该还能成功
+  // locking again after a release should still work
   const again = await acquire(file)
   assert.strictEqual(again.ok, true)
   again.lock.release()
@@ -65,11 +65,11 @@ test('writeAll writes content and keeps the lock', async () => {
   const file = tmpFile('c.txt', 'hello')
 
   const res = await acquire(file)
-  const content = Buffer.from('你好, file-lock')
+  const content = Buffer.from('hello, file-lock')
   const w = await res.lock.writeAll(content)
 
   assert.strictEqual(w.ok, true)
-  assert.strictEqual(res.lock.isLocked(), true, 'writeAll 之后应该重新持有锁')
+  assert.strictEqual(res.lock.isLocked(), true, 'writeAll should keep the lock')
   assert.strictEqual(fs.readFileSync(file, 'utf8'), content.toString())
   assert.strictEqual(res.lock.size(), content.length)
 
@@ -97,7 +97,7 @@ test('writeAll with empty content truncates to zero', async () => {
 })
 
 test('writeFromFile copies the source file', async () => {
-  const src = tmpFile('src.txt', 'x'.repeat(3 * 1024 * 1024)) // 3MB，跨多个分块
+  const src = tmpFile('src.txt', 'x'.repeat(3 * 1024 * 1024)) // 3MB, spans several chunks
   const file = tmpFile('f.txt', 'old')
 
   const res = await acquire(file)
@@ -146,17 +146,17 @@ test(
     const res = await acquire(file)
     assert.strictEqual(res.ok, true)
 
-    // 只读打开仍然允许（FILE_SHARE_READ）
+    // read only opens are still allowed (FILE_SHARE_READ)
     assert.strictEqual(fs.readFileSync(file, 'utf8'), 'hello')
 
-    // 写 / 改名 / 删除都被拒绝
+    // write / rename / delete are rejected
     assert.throws(() => fs.writeFileSync(file, 'nope'), /EBUSY|EPERM|EACCES/)
     assert.throws(() => fs.renameSync(file, file + '.renamed'), /EBUSY|EPERM|EACCES/)
     assert.throws(() => fs.unlinkSync(file), /EBUSY|EPERM|EACCES/)
 
     res.lock.release()
 
-    // 释放后可以正常写
+    // writing works again after the release
     fs.writeFileSync(file, 'ok')
     assert.strictEqual(fs.readFileSync(file, 'utf8'), 'ok')
   }
@@ -179,7 +179,7 @@ test('writeAll yields to the event loop between chunks', async () => {
   assert.strictEqual(
     ticked,
     true,
-    'writeAll 应该在分块之间让出事件循环'
+    'writeAll should yield to the event loop between chunks'
   )
   res.lock.release()
 })
