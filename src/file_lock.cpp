@@ -30,6 +30,7 @@ std::string ErrorMessage(const char *what, int code)
 {
     return std::string(what) + " (code " + std::to_string(code) + ")";
 }
+
 } // namespace
 
 Napi::Object FileLock::Init(Napi::Env env, Napi::Object exports)
@@ -87,6 +88,51 @@ void FileLock::Close()
     this->m_bLocked = false;
 }
 
+// 独占打开文件。成功返回 true 并持有句柄；失败返回 false，errCode 为平台错误码
+// （GetLastError / errno）。不抛异常。
+bool FileLock::OpenHandle(bool allowRead, int &errCode)
+{
+    errCode = 0;
+
+#ifdef _WIN32
+    // Only Windows has share modes; on POSIX flock is advisory so allowRead is ignored.
+    std::wstring wpath = Utf8ToWide(this->m_sFilePath);
+    if (wpath.empty())
+    {
+        errCode = ERROR_INVALID_NAME;
+        return false;
+    }
+
+    DWORD shareMode = allowRead ? FILE_SHARE_READ : 0;
+    HANDLE hFile = CreateFileW(wpath.c_str(), GENERIC_READ | GENERIC_WRITE, shareMode, NULL,
+                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+    {
+        errCode = static_cast<int>(GetLastError());
+        return false;
+    }
+    this->m_hFileHandle = hFile;
+#else
+    (void)allowRead;
+    int fd = ::open(this->m_sFilePath.c_str(), O_RDWR | O_CLOEXEC);
+    if (fd < 0)
+    {
+        errCode = errno;
+        return false;
+    }
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0)
+    {
+        errCode = errno;
+        ::close(fd); // 失败时不要泄漏 fd
+        return false;
+    }
+    this->m_nFd = fd;
+#endif
+
+    this->m_bLocked = true;
+    return true;
+}
+
 // open(allowRead = true) -> { ok: boolean, code: number }
 //
 // 成功时持有句柄；失败时返回平台错误码（GetLastError / errno），不抛异常。
@@ -105,44 +151,14 @@ Napi::Value FileLock::Open(const Napi::CallbackInfo &info)
         return res;
     }
 
-#ifdef _WIN32
-    // Only Windows has share modes; on POSIX flock is advisory so allowRead is ignored.
     bool allowRead = info.Length() > 0 ? info[0].ToBoolean().Value() : true;
-
-    std::wstring wpath = Utf8ToWide(this->m_sFilePath);
-    if (wpath.empty())
+    int errCode = 0;
+    if (!this->OpenHandle(allowRead, errCode))
     {
-        res.Set("code", Napi::Number::New(env, ERROR_INVALID_NAME));
+        res.Set("code", Napi::Number::New(env, static_cast<double>(errCode)));
         return res;
     }
 
-    DWORD shareMode = allowRead ? FILE_SHARE_READ : 0;
-    HANDLE hFile = CreateFileW(wpath.c_str(), GENERIC_READ | GENERIC_WRITE, shareMode, NULL,
-                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (hFile == INVALID_HANDLE_VALUE)
-    {
-        res.Set("code", Napi::Number::New(env, static_cast<double>(GetLastError())));
-        return res;
-    }
-    this->m_hFileHandle = hFile;
-#else
-    int fd = ::open(this->m_sFilePath.c_str(), O_RDWR | O_CLOEXEC);
-    if (fd < 0)
-    {
-        res.Set("code", Napi::Number::New(env, errno));
-        return res;
-    }
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0)
-    {
-        int err = errno;
-        ::close(fd); // 失败时不要泄漏 fd
-        res.Set("code", Napi::Number::New(env, err));
-        return res;
-    }
-    this->m_nFd = fd;
-#endif
-
-    this->m_bLocked = true;
     res.Set("ok", Napi::Boolean::New(env, true));
     return res;
 }

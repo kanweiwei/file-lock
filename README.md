@@ -51,7 +51,7 @@ lock.filePath // 路径
 lock.isLocked() // true
 lock.touch() // 更新 mtime
 
-// 通过锁句柄写整个文件：truncate(0) -> 分块写 -> fsync -> close -> reopen
+// 通过锁句柄写整个文件：truncate(0) -> 分块写 -> fsync（句柄保持不动）
 const r = await lock.writeAll(Buffer.from('hello'))
 // 或者从别的文件流式写
 // await lock.writeFromFile('/tmp/tmp.docx')
@@ -61,11 +61,6 @@ const buf = await lock.readAll()
 
 lock.release() // 关闭句柄，幂等
 ```
-
-## 写完之后的句柄
-
-writeAll() / writeFromFile() 在 flush() 之后会 release() 再 open()，
-让文件出现一次 CLOSE 事件（reopen 之后仍然持有独占句柄）。
 
 ## API
 
@@ -81,7 +76,7 @@ writeAll() / writeFromFile() 在 flush() 之后会 release() 再 open()，
 | `lock.touch()` | 更新 mtime |
 | `lock.release()` | 关闭句柄，幂等 |
 | `lock.readAll()` | 走锁句柄读整个文件 |
-| `lock.writeAll(data)` | 覆盖写 + flush + close→reopen，返回 `{ ok, reason?, code? }` |
+| `lock.writeAll(data)` | 覆盖写 + flush，返回 `{ ok, reason?, code? }` |
 | `lock.writeFromFile(srcPath)` | 同上，内容来自另一个文件 |
 
 ### 1.x 兼容（已废弃）

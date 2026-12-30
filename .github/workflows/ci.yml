@@ -199,6 +199,9 @@ jobs:
           retention-days: 7
   release:
     runs-on: ubuntu-latest
+    permissions:
+      # required by the `gh release create` step at the end of the job
+      contents: write
     needs:
       - build
       - build-linux-x64
@@ -208,6 +211,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v7
+        with:
+          # full history so `gh release create --generate-notes` can list commits
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
@@ -234,12 +240,25 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         shell: bash
         run: |
-          # Plain npm publish instead of JS-DevTools/npm-publish: that action
-          # parsed its dry-run input with Boolean(value), and action inputs are
-          # strings, so "false" was truthy and tag runs never actually
-          # published. Only a tag publishes; dispatch runs are a dry-run.
+          # only a tag publishes; workflow_dispatch runs a dry-run.
+          # Plain `npm publish` (NODE_AUTH_TOKEN comes from setup-node's
+          # registry-url) instead of JS-DevTools/npm-publish: one action less
+          # to keep current, and it is the same call an OIDC setup would use.
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             npm publish --access public
           else
             npm publish --access public --dry-run
           fi
+
+      - name: Create GitHub release
+        # the npm tarball already ships the binaries in prebuilds/; the release is
+        # for humans (notes + the same binaries as a zip). tags only: a
+        # workflow_dispatch run is a dry-run and must not create a release.
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          zip -qr "prebuilds-$GITHUB_REF_NAME.zip" prebuilds
+          gh release create "$GITHUB_REF_NAME" "prebuilds-$GITHUB_REF_NAME.zip" \
+            --title "$GITHUB_REF_NAME" --generate-notes

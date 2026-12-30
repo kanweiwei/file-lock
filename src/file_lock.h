@@ -25,7 +25,7 @@
 // POSIX:   open(O_RDWR | O_CLOEXEC) + flock(LOCK_EX | LOCK_NB)
 //
 // 原生层只提供同步原语（open / readAt / writeAt / truncate / flush / touch /
-// release），分块、fsync、close->reopen 等组合动作在 lib/index.js 里做。
+// release），分块、fsync 等组合动作在 lib/index.js 里做。
 class FileLock : public Napi::ObjectWrap<FileLock>
 {
 public:
@@ -47,6 +47,7 @@ public:
 
 private:
     void Close();
+    bool OpenHandle(bool allowRead, int &errCode);
 
     bool m_bLocked = false;
     std::string m_sFilePath;

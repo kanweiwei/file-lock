@@ -1,4 +1,4 @@
-// Type definitions for @camol/file-lock 2.0.0
+// Type definitions for @camol/file-lock 2.0.1
 
 declare class FileLock {
   constructor(filePath: string, options?: FileLock.AcquireOptions)
@@ -30,10 +30,7 @@ declare class FileLock {
   /** 走锁句柄读整个文件 */
   readAll(): Promise<Buffer>
 
-  /**
-   * 通过锁句柄覆盖写整个文件：truncate(0) -> 分块写 -> flush -> close -> reopen
-   * close -> reopen 会产生 USN 的 CLOSE 事件（坚果云靠它触发同步）
-   */
+  /** 通过锁句柄覆盖写整个文件：truncate(0) -> 分块写 -> flush，句柄保持独占 */
   writeAll(data: Uint8Array | ArrayBuffer): Promise<FileLock.WriteResult>
 
   /** 同上，内容来自另一个文件（流式） */
