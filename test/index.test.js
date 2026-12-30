@@ -162,6 +162,42 @@ test(
   }
 )
 
+test('writeAll yields to the event loop between chunks', async () => {
+  const file = tmpFile('yield.txt', '')
+
+  const res = await acquire(file)
+  assert.strictEqual(res.ok, true)
+
+  const content = Buffer.alloc(8 * 1024 * 1024, 1)
+  let ticked = false
+  setImmediate(() => {
+    ticked = true
+  })
+
+  const w = await res.lock.writeAll(content)
+  assert.strictEqual(w.ok, true)
+  assert.strictEqual(
+    ticked,
+    true,
+    'writeAll 应该在分块之间让出事件循环'
+  )
+  res.lock.release()
+})
+
+test(
+  'writeFromFile rejects src equal to target ignoring case',
+  { skip: process.platform === 'linux' ? 'needs a case insensitive fs' : false },
+  async () => {
+    const file = tmpFile('self-case.txt', 'do not lose me')
+
+    const res = await acquire(file)
+    const w = await res.lock.writeFromFile(file.toUpperCase())
+    assert.strictEqual(w.ok, false)
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'do not lose me')
+    res.lock.release()
+  }
+)
+
 test('writeFromFile fails when src equals the locked file', async () => {
   const file = tmpFile('self.txt', 'do not lose me')
 
